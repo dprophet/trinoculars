@@ -59,6 +59,25 @@ everything.
 Trino polls Ranger every 5 seconds, so policy edits in the Ranger UI take effect within a few
 seconds without a restart.
 
+## Contract stub: Trino without Ranger Admin
+
+`stub/ranger_stub.py` serves a saved Ranger export the way Ranger Admin serves it to plugins:
+policy, role and tag downloads (with `304 Not Modified` polling) and `exportJson`. It shows that the
+stock Trino Ranger plugin needs only those endpoints, which is the contract Trinocular has to meet.
+
+```bash
+docker compose up -d                       # start the rig on Ranger Admin
+./stub/export-rig-policies.sh              # save its policies to stub/policies/ (gitignored)
+docker compose -f docker-compose.yaml -f docker-compose.stub.yaml up -d   # point Trino at the stub
+./smoke-test.sh                            # same results, now served by the stub
+docker compose up -d                       # switch Trino back to Ranger Admin
+```
+
+The stub re-reads its policy file when the file changes and bumps the policy version, so edits
+take effect at the next poll. To serve a different export, set `STUB_POLICIES` to its path. A
+bind-mounted file must be rewritten in place (`cat new.json > file`), not replaced with `mv`.
+The stub does not check credentials.
+
 ## Limits
 
 - **Test only.** Credentials are fixed and in plain text; there is no TLS and no Trino

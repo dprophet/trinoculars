@@ -1,0 +1,40 @@
+# Workstream C contract stub: point Trino's stock Ranger plugin at a stub that serves a saved
+# Ranger export, instead of at Ranger Admin. Layered on docker-compose.yaml:
+#
+#   stub/export-rig-policies.sh            # save the rig's own policies from Ranger Admin
+#   docker compose -f docker-compose.yaml -f docker-compose.stub.yaml up -d
+#   ./smoke-test.sh                        # the same checks, now against the stub
+#   docker compose up -d                   # revert: Trino back on Ranger Admin
+#
+# STUB_POLICIES picks the export to serve (default: the rig's own policies). STUB_SERVICE
+# serves every policy under that service name, for exports taken from another service.
+# Exports of real deployments are access data: keep them outside the repository and point
+# STUB_POLICIES at them.
+
+services:
+  ranger-stub:
+    image: apache/ranger:${RANGER_VERSION:-2.9.0}
+    hostname: ranger-stub
+    entrypoint: ["python3", "/stub/ranger_stub.py"]
+    environment:
+      STUB_POLICIES: /data/policies.json
+      STUB_SERVICE_DEF: /stub/trino-servicedef.json
+      STUB_SERVICE: ${STUB_SERVICE:-}
+    volumes:
+      - ./stub/ranger_stub.py:/stub/ranger_stub.py:ro
+      - ./stub/trino-servicedef.json:/stub/trino-servicedef.json:ro
+      - ${STUB_POLICIES:-./stub/policies/rig-export.json}:/data/policies.json:ro
+    ports:
+      - "${STUB_PORT:-6081}:6081"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf -o /dev/null http://localhost:6081/service/plugins/policies/exportJson"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  trino:
+    volumes:
+      - ./stub/ranger-trino-security.xml:/etc/trino/ranger-trino-security.xml:ro
+    depends_on:
+      ranger-stub:
+        condition: service_healthy
